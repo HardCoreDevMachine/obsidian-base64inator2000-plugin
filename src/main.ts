@@ -1,114 +1,96 @@
 import {
-	Editor,
 	MarkdownView,
-	MarkdownFileInfo,
-	Modal,
 	Notice,
 	Plugin,
+	TFile,
+	arrayBufferToBase64,
 } from 'obsidian';
-import {
-	DEFAULT_SETTINGS,
-	MyPluginSettings,
-	SampleSettingTab,
-} from './settings';
 
-// Remember to rename these classes and interfaces!
+//TODO: Декомпозировать
 
-export default class MyPlugin extends Plugin {
-	settings!: MyPluginSettings;
+type AllowedExtension = 'png' | 'jpg' | 'jpeg' | 'gif' | 'svg' | 'webp' | 'bmp' | 'ico' | 'tiff' | 'tif';
+
+export default class Base64Inator2000 extends Plugin {
+	// settings!: Base64Inator2000PluginSettings;
 
 	async onload() {
-		await this.loadSettings();
+		//Добавляем кнопку перевода в base 64 только для картинок
+		this.app.workspace.on('file-menu', (menu, file) => {
+			// Проверяем, является ли файл изображением
+			if (
+				file instanceof TFile &&
+				//TODO: Вынести в отдельный тип
+				['png', 'jpg', 'jpeg', 'gif', 'svg', 'webp', 'bmp'].includes(
+					file.extension,
+				)
+			) {
+				menu.addItem((item) => {
+					item.setTitle('Вставить как base64')
+						.setIcon('image')
+						.onClick(async () => {
+							try {
+								// 1. Читаем файл как ArrayBuffer
+								const arrayBuffer = await this.app.vault.readBinary(file);
 
-		// This creates an icon in the left ribbon.
-		this.addRibbonIcon('dice', 'Sample', (_evt: MouseEvent) => {
-			// Called when the user clicks the icon.
-			new Notice('This is a notice!');
+
+								// 2. Конвертируем в base64
+								const base64 = arrayBufferToBase64(arrayBuffer);
+
+								// 3. Формируем data URL
+								const mimeType = getMimeType(file.extension);
+								const dataUrl = `data:${mimeType};base64,${base64}`;
+								const dataTemplate = `![${file.name}${(new Date()).toString()}](${dataUrl})`
+
+								// 4. Получаем активный редактор
+								const activeView =
+									this.app.workspace.getActiveViewOfType(
+										MarkdownView,
+									);
+								if (!activeView) {
+									new Notice('Нет активного редактора');
+									return;
+								}
+
+								const editor = activeView.editor;
+								const cursor = editor.getCursor();
+								editor.replaceRange(
+									dataTemplate,
+									cursor,
+								);
+								new Notice('Base64 изображение вставлено');
+								// eslint-disable-next-line obsidianmd/prefer-file-manager-trash-file
+								await this.app.vault.delete(file);
+							} catch (error) {
+								console.error(
+									'Ошибка при конвертации изображения:',
+									error,
+								);
+								new Notice(
+									'Ошибка при конвертации изображения',
+								);
+							}
+						});
+				});
+			}
 		});
 
-		// This adds a status bar item to the bottom of the app. Does not work on mobile apps.
-		const statusBarItemEl = this.addStatusBarItem();
-		statusBarItemEl.setText('Status bar text');
-
-		// This adds a simple command that can be triggered anywhere
-		this.addCommand({
-			id: 'open-modal-simple',
-			name: 'Open modal (simple)',
-			callback: () => {
-				new SampleModal(this.app).open();
-			},
-		});
-		// This adds an editor command that can perform some operation on the current editor instance
-		this.addCommand({
-			id: 'replace-selected',
-			name: 'Replace selected content',
-			editorCallback: (
-				editor: Editor,
-				_ctx: MarkdownView | MarkdownFileInfo,
-			) => {
-				editor.replaceSelection('Sample editor command');
-			},
-		});
-		// This adds a complex command that can check whether the current state of the app allows execution of the command
-		this.addCommand({
-			id: 'open-modal-complex',
-			name: 'Open modal (complex)',
-			checkCallback: (checking: boolean) => {
-				// Conditions to check
-				const markdownView =
-					this.app.workspace.getActiveViewOfType(MarkdownView);
-				if (markdownView) {
-					// If checking is true, we're simply "checking" if the command can be run.
-					// If checking is false, then we want to actually perform the operation.
-					if (!checking) {
-						new SampleModal(this.app).open();
-					}
-
-					// This command will only show up in Command Palette when the check function returns true
-					return true;
-				}
-				return false;
-			},
-		});
-
-		// This adds a settings tab so the user can configure various aspects of the plugin
-		this.addSettingTab(new SampleSettingTab(this.app, this));
-
-		// If the plugin hooks up any global DOM events (on parts of the app that doesn't belong to this plugin)
-		// Using this function will automatically remove the event listener when this plugin is disabled.
-		this.registerDomEvent(activeDocument, 'click', (_evt: MouseEvent) => {
-			new Notice('Click');
-		});
-
-		// When registering intervals, this function will automatically clear the interval when the plugin is disabled.
-		this.registerInterval(
-			window.setInterval(() => console.log('setInterval'), 5 * 60 * 1000),
-		);
+		// Вспомогательная функция для определения MIME типа
+		function getMimeType(extension: string): string {
+			const mimeTypes: Record<string, string> = {
+				png: 'image/png',
+				jpg: 'image/jpeg',
+				jpeg: 'image/jpeg',
+				gif: 'image/gif',
+				svg: 'image/svg+xml',
+				webp: 'image/webp',
+				bmp: 'image/bmp',
+				ico: 'image/x-icon',
+				tiff: 'image/tiff',
+				tif: 'image/tiff',
+			};
+			return mimeTypes[extension.toLowerCase()] || 'image/png';
+		}
 	}
 
 	onunload() {}
-
-	async loadSettings() {
-		this.settings = Object.assign(
-			{},
-			DEFAULT_SETTINGS,
-			(await this.loadData()) as Partial<MyPluginSettings>,
-		);
-	}
-
-	async saveSettings() {
-		await this.saveData(this.settings);
-	}
-}
-
-class SampleModal extends Modal {
-	onOpen() {
-		const { contentEl } = this;
-		contentEl.setText('Woah!');
-	}
-
-	onClose() {
-		const { contentEl } = this;
-		contentEl.empty();
-	}
 }
